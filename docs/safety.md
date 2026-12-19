@@ -1,0 +1,97 @@
+# Safety
+
+All robotics in this lab is virtual. The Robot Bridge must not be connected to
+physical hardware. This document describes the software safety controls and
+states exactly what has and has not been verified.
+
+## Motion limits
+
+| Limit | Hard cap in code | Configurable through `.env` | Provisional conservative test value |
+|---|---|---|---|
+| Linear speed | 0.10 m/s | `BRIDGE_MAX_LINEAR_SPEED_MPS`, (0, 0.10] | 0.05 m/s |
+| Angular speed | 1.0 rad/s | `BRIDGE_MAX_ANGULAR_SPEED_RADPS`, (0, 1.0] | 0.5 rad/s |
+| Duration | 3000 ms | `BRIDGE_MAX_DURATION_MS`, 1-3000 | 1000 ms |
+
+- These are **provisional software limits**. They have not been validated
+  against the Webots e-puck.
+- When the ROS 2 adapter is implemented (BR-05), the resulting wheel velocities
+  must be checked against the e-puck model before any claim of compatibility.
+- `.env` can only lower the limits. A value above a hard cap stops startup with
+  `INVALID_CONFIG`.
+- A request above the configured limit is rejected (`INVALID_VALUE`) and is
+  never clamped.
+
+## Input validation
+
+Every message is validated before any action:
+
+- exact envelope and payload keys;
+- identifier pattern;
+- integer-only durations and TTL;
+- finite, positive speeds;
+- no `NaN` or `Infinity`;
+- no duplicate JSON keys;
+- bounded frame size.
+
+Speeds are magnitudes and the action decides the sign, so a negative value
+cannot reverse the direction of a command.
+
+## One motion at a time
+
+- Only one motion can be active.
+- Any other motion request gets `ROBOT_BUSY` and changes nothing. Commands are
+  never queued, so a stale backlog cannot build up.
+
+## Stop priority
+
+- `stop` is a separate message type. It skips the busy check and deduplication,
+  and it is always executed.
+- `stop` always sends a stop to the adapter, even when the robot is idle.
+- One connection slot is reserved for stop-only use. When all general slots are
+  busy, a client can still open a connection and send `stop`.
+- The supervisor lock is held only for short adapter calls. A long-running
+  request cannot block a stop.
+
+## Automatic stops
+
+| Trigger | Stop reason | Mechanism |
+|---|---|---|
+| Duration elapsed | `duration_elapsed` (state `completed`) | Supervisor tick every 10 ms, monotonic deadline. |
+| Owning connection closed (EOF, reset, idle or frame timeout, protocol close) | `client_disconnected` | Connection handler `finally` block. |
+| Supervisor stalled or tick missed | `watchdog` | Independent watchdog thread every 50 ms. It stops the adapter directly when `now > deadline + BRIDGE_WATCHDOG_GRACE_MS`. |
+| Bridge shutdown (`Ctrl+C`) | `shutdown` | Runs before connections are closed. |
+| Adapter failed to start | `adapter_failure` (state `failed`) | Supervisor attempts an adapter stop. |
+
+Rules for a failing adapter `stop()`:
+
+- The Bridge reports `ADAPTER_FAILURE`.
+- It keeps the motion marked active (`motion_state: "moving"`). This is the
+  conservative choice: the Bridge cannot prove that the robot stopped.
+- The supervisor tick and the watchdog keep retrying the stop.
+
+## Staleness and replay
+
+- `ttl_ms` is measured on a monotonic clock from frame receipt. A command that
+  cannot be dispatched in time is rejected (`STALE_COMMAND`).
+- Wall clocks are not used, because Windows and WSL2 clocks may drift.
+- Repeated non-stop request IDs are rejected (`DUPLICATE_REQUEST`), within a
+  bounded window held in memory.
+
+## Network exposure
+
+- The Bridge binds only to loopback addresses. Any other host is refused at
+  startup.
+- There is no HTTP listener.
+- There is no remote execution: the protocol carries only the five allowlisted
+  message types and four actions.
+
+## Verification status
+
+| Control | Status |
+|---|---|
+| Validation, limits, busy, stop priority, duration, watchdog, stale, dedup, adapter failures | Verified by deterministic unit tests (fake clock). |
+| Owner disconnect, partial-frame disconnect, non-owner disconnect, stop-only slot, `SERVER_BUSY`, idle and frame timeouts, shutdown stop | Verified by loopback integration tests on Windows with the mock adapter. |
+| Ubuntu CI | Workflow defined; not yet run on GitHub. |
+| Behavior with ROS 2 and Webots | Not verified. The ROS 2 adapter does not exist yet. |
+| Windows to WSL2 connectivity on port 8765 | Not verified. |
+| Limits suitable for the e-puck | Not verified. |
