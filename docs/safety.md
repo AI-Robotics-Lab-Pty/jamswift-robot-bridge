@@ -69,6 +69,45 @@ Rules for a failing adapter `stop()`:
   conservative choice: the Bridge cannot prove that the robot stopped.
 - The supervisor tick and the watchdog keep retrying the stop.
 
+## Timeout consistency
+
+The idle timeout must be longer than the longest possible motion window:
+
+```text
+BRIDGE_IDLE_TIMEOUT_S * 1000 > BRIDGE_MAX_DURATION_MS + BRIDGE_WATCHDOG_GRACE_MS
+```
+
+- A configuration that breaks this rule stops startup with `INVALID_CONFIG`.
+  The error names `BRIDGE_IDLE_TIMEOUT_S` and the two related variables. It
+  does not echo their values.
+- Reason: an owner that sends one command and waits for it to finish must not
+  be disconnected by the idle timeout while the command can still be running.
+  Such a disconnect would end the motion early with `client_disconnected`
+  instead of `duration_elapsed`.
+- The idle timeout is compared in milliseconds, rounded to three decimals, so
+  floating-point error cannot let a value equal to the window pass.
+- The hard motion limits are unchanged. The rule adds no configuration
+  variable.
+
+## Mock odometry timing
+
+The mock adapter computes odometry; it does not measure it.
+
+- Pose is integrated with exact unicycle kinematics, using the monotonic clock
+  at each `start_motion`, `stop` and `read_odometry` call.
+- The integrated motion time is the time between the adapter start and the
+  adapter stop, not `duration_ms`. The supervisor checks deadlines every 10 ms,
+  so a completed command normally runs up to about one tick (plus thread
+  scheduling delay) longer than `duration_ms`. If the supervisor stalls, the
+  watchdog bounds the overrun to about `BRIDGE_WATCHDOG_GRACE_MS` plus its
+  50 ms check interval.
+- The operating system scheduler can add further delay, especially on loaded
+  Windows hosts. Telemetry values are therefore approximate, for example a
+  1000 ms forward command at 0.05 m/s gives `x_m` close to 0.05 and possibly
+  slightly above it.
+- Mock odometry has no noise, slip, acceleration limits or collision model. It
+  says nothing about the behavior of the Webots e-puck.
+
 ## Staleness and replay
 
 - `ttl_ms` is measured on a monotonic clock from frame receipt. A command that
@@ -90,8 +129,9 @@ Rules for a failing adapter `stop()`:
 | Control | Status |
 |---|---|
 | Validation, limits, busy, stop priority, duration, watchdog, stale, dedup, adapter failures | Verified by deterministic unit tests (fake clock). |
-| Owner disconnect, partial-frame disconnect, non-owner disconnect, stop-only slot, `SERVER_BUSY`, idle and frame timeouts, shutdown stop | Verified by loopback integration tests on Windows with the mock adapter. |
-| Ubuntu CI | Workflow defined; not yet run on GitHub. |
+| Owner disconnect, partial-frame disconnect, non-owner disconnect, stop-only slot, `SERVER_BUSY`, idle and frame timeouts, shutdown stop | Verified by loopback integration tests with the mock adapter, locally on Windows and in GitHub-hosted CI on Ubuntu and Windows. |
+| Timeout consistency rule | Verified by unit tests, including boundary values. |
+| GitHub-hosted CI | Run 50447191311 on commit 7f5a5e8 passed on `ubuntu-latest` and `windows-latest`. |
 | Behavior with ROS 2 and Webots | Not verified. The ROS 2 adapter does not exist yet. |
 | Windows to WSL2 connectivity on port 8765 | Not verified. |
 | Limits suitable for the e-puck | Not verified. |

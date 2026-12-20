@@ -12,8 +12,8 @@ adapters. All robotics is virtual.
 | Protocol v0.1, length-prefixed TCP/JSON (BR-02, issue #3) | Implemented; canonical spec in [docs/protocol.md](docs/protocol.md) |
 | Bounded TCP server, safety supervisor, watchdog (BR-04, issue #5) | Implemented |
 | Mock robot adapter | Implemented (`BRIDGE_ADAPTER=mock`) |
-| Deterministic protocol, supervisor and loopback tests | Implemented, executed locally on Windows |
-| GitHub Actions CI (Ubuntu and Windows) | Workflow added; not yet run on GitHub |
+| Deterministic protocol, supervisor and loopback tests | Implemented; executed locally on Windows and in GitHub-hosted CI |
+| GitHub Actions CI (Ubuntu and Windows) | Run 50447191311 on commit 7f5a5e8 passed on both |
 | ROS 2 adapter (BR-05, issue #6) | Not implemented |
 | WSL2 deployment and Windows to WSL2 connectivity | Not verified |
 | Motion limits against the Webots e-puck | Not verified; provisional software limits only |
@@ -64,6 +64,12 @@ Copy-Item .env.example .env
 
 Every variable must be present. Startup fails with exit code 2 and an
 `INVALID_CONFIG` message listing the missing names (never their values).
+
+The values must also be consistent: `BRIDGE_IDLE_TIMEOUT_S * 1000` must be
+greater than `BRIDGE_MAX_DURATION_MS + BRIDGE_WATCHDOG_GRACE_MS`, so an owner
+waiting for a command is never disconnected by the idle timeout while the
+command can still run. A violation also fails with `INVALID_CONFIG`. See
+[docs/safety.md](docs/safety.md#timeout-consistency).
 
 ## Running
 

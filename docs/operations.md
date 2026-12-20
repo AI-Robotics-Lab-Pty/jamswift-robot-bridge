@@ -30,7 +30,9 @@ check has not been done.
 ## Manual raw-TCP testing
 
 The supported manual test path for the whole lab is the AI Core HTTP API (with
-Insomnia), once AI Core integrates the Bridge. To check the Bridge alone, save
+Insomnia). AI Core 0.2.0 includes a Robot Bridge gateway (AI-03,
+jamswift-ai-core issue #4) under `/api/v1/robot/*`; it is tested against the
+mock adapter only. To check the Bridge alone, save
 this standard-library client as a file outside the repository, for example
 `bridge_probe.py`:
 
