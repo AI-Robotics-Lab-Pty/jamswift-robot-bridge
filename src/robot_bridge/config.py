@@ -95,6 +95,15 @@ class BridgeConfig:
         _check_int(self.max_duration_ms, 1, HARD_MAX_DURATION_MS, ENV_MAX_DURATION_MS)
         _check_int(self.watchdog_grace_ms, 1, MAX_WATCHDOG_GRACE_MS, ENV_WATCHDOG_GRACE_MS)
         _check_int(self.dedup_capacity, 1, MAX_DEDUP_CAPACITY, ENV_DEDUP_CAPACITY)
+        if round(self.idle_timeout_s * 1000, 3) <= self.max_duration_ms + self.watchdog_grace_ms:
+            raise ConfigError(
+                f"{ENV_IDLE_TIMEOUT_S} in milliseconds must be greater than "
+                f"{ENV_MAX_DURATION_MS} plus {ENV_WATCHDOG_GRACE_MS}.",
+                details={
+                    "variable": ENV_IDLE_TIMEOUT_S,
+                    "related": [ENV_MAX_DURATION_MS, ENV_WATCHDOG_GRACE_MS],
+                },
+            )
         if self.log_level not in LOG_LEVELS:
             raise ConfigError(
                 f"{ENV_LOG_LEVEL} must be one of: {', '.join(sorted(LOG_LEVELS))}.",

@@ -206,7 +206,7 @@ def test_reserved_stop_only_slot_and_server_busy(
 def test_idle_timeout_closes_connection(
     make_app: AppFactory, clients: Callable[..., FrameClient]
 ) -> None:
-    client = clients(make_app(idle_timeout_s=0.2))
+    client = clients(make_app(idle_timeout_s=0.2, max_duration_ms=100, watchdog_grace_ms=50))
     started = time.monotonic()
     assert client.is_closed_by_peer()
     assert time.monotonic() - started < 2.0

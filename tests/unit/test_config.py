@@ -105,6 +105,69 @@ def test_unparseable_values_name_the_variable_only(name: str, raw: str) -> None:
     assert raw not in str(excinfo.value)
 
 
+@pytest.mark.parametrize(
+    ("idle_timeout_s", "max_duration_ms", "watchdog_grace_ms"),
+    [
+        (3.25, 3000, 250),
+        (3.0, 3000, 250),
+        (1.0, 3000, 250),
+        (0.2, 100, 100),
+        (5.0, 1, 5000),
+    ],
+)
+def test_idle_timeout_not_above_motion_window_is_refused(
+    idle_timeout_s: float, max_duration_ms: int, watchdog_grace_ms: int
+) -> None:
+    with pytest.raises(BridgeError) as excinfo:
+        config(
+            idle_timeout_s=idle_timeout_s,
+            max_duration_ms=max_duration_ms,
+            watchdog_grace_ms=watchdog_grace_ms,
+        )
+    assert excinfo.value.code is ErrorCode.INVALID_CONFIG
+    assert excinfo.value.details == {
+        "variable": "BRIDGE_IDLE_TIMEOUT_S",
+        "related": ["BRIDGE_MAX_DURATION_MS", "BRIDGE_WATCHDOG_GRACE_MS"],
+    }
+    message = str(excinfo.value)
+    assert "BRIDGE_MAX_DURATION_MS" in message
+    assert "BRIDGE_WATCHDOG_GRACE_MS" in message
+    assert str(max_duration_ms) not in message
+
+
+@pytest.mark.parametrize(
+    ("idle_timeout_s", "max_duration_ms", "watchdog_grace_ms"),
+    [
+        (3.251, 3000, 250),
+        (30.0, 3000, 250),
+        (0.2, 100, 50),
+        (5.002, 1, 5000),
+    ],
+)
+def test_idle_timeout_above_motion_window_is_accepted(
+    idle_timeout_s: float, max_duration_ms: int, watchdog_grace_ms: int
+) -> None:
+    loaded = config(
+        idle_timeout_s=idle_timeout_s,
+        max_duration_ms=max_duration_ms,
+        watchdog_grace_ms=watchdog_grace_ms,
+    )
+    assert loaded.idle_timeout_s == idle_timeout_s
+    assert loaded.max_duration_ms == max_duration_ms
+    assert loaded.watchdog_grace_ms == watchdog_grace_ms
+
+
+def test_inconsistent_env_file_is_refused_at_startup(tmp_path: Path) -> None:
+    values = parse_dotenv(EXAMPLE.read_text(encoding="utf-8"))
+    values["BRIDGE_IDLE_TIMEOUT_S"] = "3"
+    path = tmp_path / ".env"
+    path.write_text("".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8")
+    with pytest.raises(BridgeError) as excinfo:
+        BridgeConfig.from_env_file(path)
+    assert excinfo.value.code is ErrorCode.INVALID_CONFIG
+    assert excinfo.value.details["variable"] == "BRIDGE_IDLE_TIMEOUT_S"
+
+
 def test_values_are_normalized() -> None:
     values = parse_dotenv(EXAMPLE.read_text(encoding="utf-8"))
     values["BRIDGE_ADAPTER"] = " MOCK "
